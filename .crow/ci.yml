@@ -1,0 +1,21 @@
+when:
+  - event: pull_request
+  - event: push
+    branch: main
+
+cache:
+  - key: uv-{{ arch }}-{{ checksum "pyproject.toml" }}
+    restore_keys: ["uv-{{ arch }}-"]
+    paths: [.cache/uv]
+
+steps:
+  - name: test
+    image: ghcr.io/astral-sh/uv:python3.11-bookworm
+    environment:
+      UV_CACHE_DIR: ${CI_WORKSPACE}/.cache/uv
+    commands:
+      - "uv venv"
+      - ". .venv/bin/activate"
+      - "uv pip install torch --index-url https://download.pytorch.org/whl/cpu"
+      - "uv pip install -e . pytest"
+      - "pytest -q -m 'not integration and not slow'"
