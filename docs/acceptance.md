@@ -20,7 +20,8 @@ every row and its source tag. (Added 2026-12-28 after a label audit, while the
 published models were being scored and before any of their scores was read.)
 **Method:** thresholds are fitted on the validation file only (2% benign
 false-alarm budget) and applied unchanged to the test sets, at the window the
-export uses (`--max-len 512` until the export changes).
+export uses (`--max-len 512` until the export changes). `vigil.evaluate` picks `argmax` by default
+for choice8, so pass `--gate threshold` (`GATE=threshold` in `slurm/evaluate.sbatch`).
 
 **Gate:** both sides are read with the same decision rule, so a new rule cannot
 pass an old model for a new one. The rule that decides is `threshold`, which the

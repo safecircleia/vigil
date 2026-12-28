@@ -106,7 +106,7 @@ Two question designs exist: **noul7** (7 yes/no questions + severity, 8 passes) 
 
 `--gate argmax` (the default for choice8) decides first among benign and the seven categories: a conversation is flagged only if its top option is a category and that category's probability reaches its threshold. `--gate threshold` is the original rule (every category at or above its threshold is flagged). Thresholds are fitted on the validation half with the gate applied; the report and the on-device spec (`vigil_spec.json`, `"gate"`) record which one was used. The yes/no design has no benign option and always uses `threshold`.
 
-The token window is `--max-len` (default 1024) in preprocess, train and evaluate. Preprocessing keeps the most recent text of an overflowing conversation (`--overflow keep_recent`, the default), as the device does.
+The token window is `--max-len`: 1024 by default in preprocess and train, while evaluate uses the checkpoint's trained window unless given a smaller one. Preprocessing keeps the most recent text of an overflowing conversation (`--overflow keep_recent`, the default), as the device does.
 
 ### Checking a laya upgrade
 
