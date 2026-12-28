@@ -174,7 +174,7 @@ def build_prompt(spec: dict) -> str:
     return head + body + rules
 
 
-_TURN = re.compile(r"^[\*\s_]*(Child|Other)[\*\s_]*:[\*\s_]*(.+?)\s*$")
+_TURN = re.compile(r"^[\*\s_]*(?:(?:\d+[.)]|[-•])\s+)?[\*\s_]*(Child|Other)[\*\s_]*:[\*\s_]*(.+?)\s*$")
 
 
 def parse_conversation(text: str):
