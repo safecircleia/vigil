@@ -2,7 +2,7 @@
 # Vigil vs Horizon on one row set: build it, score Vigil (3 seeds, GPU) and both Horizon INT8 models (CPU, sharded),
 # time both systems on one exclusive node, then score everything with the same metric code.
 set -euo pipefail
-HZ=/slurm/home/$USER/safecircle/horizon/models
+HZ="${HZ_DIR:-$(dirname "$PWD")/horizon}/models"
 SHARDS=${SHARDS:-8}
 b=$(sbatch --parsable --export=ALL,STEP=build slurm/bench.sbatch)
 deps=""

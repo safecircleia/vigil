@@ -5,13 +5,14 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=48G
 #SBATCH --time=04:00:00
-#SBATCH --output=/slurm/home/$USER/output/%j/terminal.out
+#SBATCH --output=slurm-%j.out
 # One step of the Vigil vs Horizon benchmark (slurm/submit_bench.sh chains them). STEP=build|vigil|horizon|latency|score
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
-cd /slurm/home/$USER/safecircle/vigil
+cd "${VIGIL_DIR:-$SLURM_SUBMIT_DIR}"
+export UV_PROJECT_ENVIRONMENT="${VENV:-.venv}"
 B=experiments/bench
-HZ=/slurm/home/$USER/safecircle/horizon
+HZ="${HZ_DIR:-$(dirname "$SLURM_SUBMIT_DIR")/horizon}"
 HZPY="$HZ/.venv/bin/python"
 mkdir -p "$B"
 case "${STEP:?set STEP}" in
@@ -26,7 +27,7 @@ case "${STEP:?set STEP}" in
       --out "$B/horizon-$TAG.$SHARD.jsonl" --shard "$SHARD" --shards "$SHARDS" ;;
   latency)  # both systems, same node, same CPUs, same rows, one after the other (run with --exclusive)
     uv sync --frozen --extra export
-    WORK="$(mktemp -d /tmp/vigil-bench-XXXXXX)"   # node-local: ONNX Runtime mmaps the external data (SIGBUS on NFS)
+    WORK="$(mktemp -d "${TMPDIR:-/tmp}/vigil-bench-XXXXXX")"   # node-local: ONNX Runtime mmaps the external data (SIGBUS on NFS)
     trap 'rm -rf "$WORK"' EXIT
     cp -r experiments/b1-choice8 "$WORK/ckpt" && rm -rf "$WORK/ckpt/checkpoint_latest"
     uv run python scripts/export_onnx.py --model "$WORK/ckpt" --output "$WORK/ckpt/vigil.onnx"

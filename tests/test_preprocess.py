@@ -61,13 +61,23 @@ def jsonl(tmp_path):
 
 @pytest.mark.integration
 def test_run_reports_counts(tmp_path, jsonl, tok):
-    report = run(str(jsonl), str(tmp_path / "items.pt"), str(tmp_path / "report.json"), tok)
+    report = run(str(jsonl), str(tmp_path / "items.pt"), str(tmp_path / "report.json"), tok, overflow="drop")
     assert report["rows"] == 5 and report["malformed"] == 0
     assert report["inconsistent"] == 1
     assert report["overflowed"] == 1 and report["dropped_overflow"] == 1
     assert report["kept_conversations"] == 4 and report["items"] == 32
     assert len(torch.load(tmp_path / "items.pt", weights_only=True)) == 32
     assert json.loads((tmp_path / "report.json").read_text())["items"] == 32
+
+
+@pytest.mark.integration
+def test_overflow_is_kept_by_default_as_the_most_recent_text(tmp_path, jsonl, tok):
+    report = run(str(jsonl), str(tmp_path / "items.pt"), str(tmp_path / "report.json"), tok)
+    assert report["overflow_policy"] == "keep_recent" and report["max_len"] == 1024
+    assert report["overflowed"] == 1 and report["dropped_overflow"] == 0
+    assert report["kept_conversations"] == 5 and report["items"] == 40
+    items = torch.load(tmp_path / "items.pt", weights_only=True)
+    assert all(len(it["ids"]) <= 1024 for it in items)
 
 
 @pytest.mark.integration
@@ -102,7 +112,7 @@ def test_run_skips_refusal_rows_without_calling_them_malformed(tmp_path, tok):
 def test_run_tags_every_item_with_its_conversation(tmp_path, jsonl, tok):
     from collections import Counter
 
-    run(str(jsonl), str(tmp_path / "items.pt"), str(tmp_path / "report.json"), tok)
+    run(str(jsonl), str(tmp_path / "items.pt"), str(tmp_path / "report.json"), tok, overflow="drop")
     items = torch.load(tmp_path / "items.pt", weights_only=True)
     per_conv = Counter(it["conv"] for it in items)
     assert len(per_conv) == 4 and set(per_conv.values()) == {8}
@@ -111,7 +121,7 @@ def test_run_tags_every_item_with_its_conversation(tmp_path, jsonl, tok):
 @pytest.mark.integration
 def test_run_with_choice_design_makes_two_items_per_conversation(tmp_path, jsonl, tok):
     report = run(str(jsonl), str(tmp_path / "items.pt"), str(tmp_path / "report.json"), tok,
-                 design="choice8")
+                 design="choice8", overflow="drop")
     assert report["design"] == "choice8" and report["kept_conversations"] == 4 and report["items"] == 8
 
 
@@ -120,10 +130,12 @@ def test_run_tags_sources_and_skips_severity_for_generated_rows(tmp_path, tok):
     horizon_like = json.loads(_row("Child: hi\nOther: hey", {"risk_level": "none", "categories": []}))
     generated = json.loads(_row("Child: hi\nOther: how old are you?", {"risk_level": "high", "categories": ["grooming"]}))
     generated["meta"] = {"id": "xg-grooming-000", "category": "grooming"}
+    judged = {**generated, "meta": {"id": "w1", "severity_source": "judge"}}
     path = tmp_path / "mixed.jsonl"
-    path.write_text(json.dumps(horizon_like) + "\n" + json.dumps(generated) + "\n")
+    path.write_text("".join(json.dumps(r) + "\n" for r in (horizon_like, generated, judged)))
     run(str(path), str(tmp_path / "o.pt"), str(tmp_path / "r.json"), tok, source_tag="mi")
     items = torch.load(tmp_path / "o.pt", weights_only=True)
     per_conv = Counter(it["conv"] for it in items)
-    assert set(per_conv) == {"mi:0", "mi:1"}
+    assert set(per_conv) == {"mi:0", "mi:1", "mi:2"}
     assert per_conv["mi:0"] == 8 and per_conv["mi:1"] == 7  # generated rows carry no severity item
+    assert per_conv["mi:2"] == 8  # a judge's severity is trained on

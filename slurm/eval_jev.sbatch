@@ -5,11 +5,12 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=48G
 #SBATCH --time=02:00:00
-#SBATCH --output=/slurm/home/$USER/output/%j/terminal.out
+#SBATCH --output=slurm-%j.out
 # Zero-shot Vigil eval of autotrust/JEV-9B. Submit: sbatch --export=ALL,DESIGN=choice8 slurm/eval_jev.sbatch
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
-cd /slurm/home/$USER/safecircle/vigil
+cd "${VIGIL_DIR:-$SLURM_SUBMIT_DIR}"
+export UV_PROJECT_ENVIRONMENT="${VENV:-.venv}"
 uv sync --frozen
 MODEL_DIR="${MODEL_DIR:-$HOME/models/JEV-9B}"
 if [ ! -f "$MODEL_DIR/head.safetensors" ]; then

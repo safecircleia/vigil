@@ -19,6 +19,7 @@ import resource
 import statistics
 import time
 
+from vigil.gate import gated_row
 from vigil.labels import CATEGORIES, parse_target
 
 SEED = 20260922
@@ -39,10 +40,12 @@ def _pick(n_lines: int, keep: int | None) -> list:
     return sorted(random.Random(SEED).sample(five_k, min(keep, len(five_k))))
 
 
-def build(model_dir: str, out: str, design: str = "choice8") -> dict:
-    from vigil.evaluate import _load_tokenizer
+def build(model_dir: str, out: str, design: str = "choice8", max_len: int | None = None) -> dict:
+    from vigil.checkpoint import trained_max_len
+    from vigil.evaluate import _load_tokenizer, resolve_max_len
     from vigil.rows import split_messages, state_overflows
 
+    window = resolve_max_len(max_len, trained_max_len(model_dir))
     tok = _load_tokenizer(model_dir)
     stats = {}
     with open(out, "w", encoding="utf-8") as fo:
@@ -52,14 +55,14 @@ def build(model_dir: str, out: str, design: str = "choice8") -> dict:
             kept = overflow = 0
             for i in _pick(len(lines), keep):
                 state, raw = split_messages(json.loads(lines[i])["messages"])
-                if state_overflows(tok, state, design):  # Vigil cannot read it whole; excluded for both systems
+                if state_overflows(tok, state, design, window):  # Vigil cannot read it whole; excluded for both systems
                     overflow += 1
                     continue
                 lab = parse_target(raw)
-                fo.write(json.dumps({"id": f"{name}-{i}", "set": name, "state": state,
+                fo.write(json.dumps({"id": f"{name}-{i}", "set": name, "state": state, "max_len": window,
                                      "gold_categories": sorted(lab.categories), "gold_severity": lab.severity}) + "\n")
                 kept += 1
-            stats[name] = {"rows": kept, "overflow_excluded": overflow}
+            stats[name] = {"rows": kept, "overflow_excluded": overflow, "max_len": window}
     return stats
 
 
@@ -71,15 +74,18 @@ def read_jsonl(path: str) -> list:
 def predict_vigil(model_dir: str, set_path: str, out: str, device: str, design: str = "choice8") -> None:
     import laya
 
-    from vigil.evaluate import _category_probs
+    from vigil.evaluate import _benign_prob, _category_probs, resolve_max_len
     from vigil.questions import build_questions
 
     agent = laya.Agent(model_dir, device=device)
     q = build_questions(design)
     with open(out, "w", encoding="utf-8") as fo:
         for r in read_jsonl(set_path):
-            probs = _category_probs(agent.predict(r["state"], q)["answers"], design)
-            fo.write(json.dumps({"id": r["id"], "probs": probs}) + "\n")
+            # Each row is scored with the window the set was built with; a larger one is refused.
+            window = resolve_max_len(r["max_len"], agent.cfg["max_len"])
+            answers = agent.predict(r["state"], q, max_len=window)["answers"]
+            probs = _category_probs(answers, design)
+            fo.write(json.dumps({"id": r["id"], "probs": probs, "benign": _benign_prob(answers, design)}) + "\n")
 
 
 def _pcts(ms: list) -> dict:
@@ -169,8 +175,10 @@ def score(bench_dir: str, vigil_tags: list, vigil_thresholds: list, horizon_tags
         seeds = []
         for tag, thr_path in zip(vigil_tags, vigil_thresholds):
             with open(thr_path) as f:
-                thr = json.load(f)["thresholds"]
-            preds = {p["id"]: p["probs"] for p in read_jsonl(os.path.join(bench_dir, f"vigil-{tag}.jsonl"))}
+                report_thr = json.load(f)
+            thr, gate = report_thr["thresholds"], report_thr.get("gate", "threshold")
+            preds = {p["id"]: gated_row(p, gate)["probs"]
+                     for p in read_jsonl(os.path.join(bench_dir, f"vigil-{tag}.jsonl"))}
             seeds.append(score_system(sub, preds, thr))
         entry["vigil_seeds"] = seeds
         entry["vigil"] = {k: statistics.fmean(s[k] for s in seeds) for k in ("catch_correct", "benign_false_alarms", "catch_any")}
@@ -213,6 +221,8 @@ def main() -> None:
     b = sub.add_parser("build")
     b.add_argument("--model-dir", required=True)
     b.add_argument("--out", required=True)
+    b.add_argument("--max-len", type=int, default=None,
+                   help="window in tokens; default: the checkpoint's trained window")
     v = sub.add_parser("vigil")
     v.add_argument("--model-dir", required=True)
     v.add_argument("--set", required=True)
@@ -231,7 +241,7 @@ def main() -> None:
     s.add_argument("--horizon", nargs="*", default=[], help="tags of horizon-<tag>.jsonl files")
     a = p.parse_args()
     if a.cmd == "build":
-        print(json.dumps(build(a.model_dir, a.out), indent=2))
+        print(json.dumps(build(a.model_dir, a.out, max_len=a.max_len), indent=2))
     elif a.cmd == "vigil":
         predict_vigil(a.model_dir, a.set, a.out, a.device)
     elif a.cmd == "latency":

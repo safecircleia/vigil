@@ -30,7 +30,7 @@ TESTSET="$G/xgen-g4-test.jsonl+$G/xgen-g4-test-safety.jsonl"
 cl=$(sbatch --parsable --dependency=afterok:$deps --export=ALL,FILES="$TRAINSET+$VALSET+$TESTSET" slurm/clean.sbatch)
 echo "clean: $cl"
 mv=$(sbatch --parsable --dependency=afterok:$cl --export=ALL,GENERATED="$VALSET",OUT=$G/mixed-val-g.jsonl slurm/mixval.sbatch)
-tc=$(sbatch --parsable --dependency=afterok:$cl --wrap "cd /slurm/home/$USER/safecircle/vigil && cat ${TESTSET//+/ } > $G/xgen-g4-test-all.jsonl")
+tc=$(sbatch --parsable --dependency=afterok:$cl --wrap "cd $PWD && cat ${TESTSET//+/ } > $G/xgen-g4-test-all.jsonl")
 d=choice8
 pre=""
 files=""

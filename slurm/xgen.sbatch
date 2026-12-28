@@ -10,6 +10,7 @@ set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 export PYTHONUNBUFFERED=1
 cd "${VIGIL_DIR:-$SLURM_SUBMIT_DIR}"
+export UV_PROJECT_ENVIRONMENT="${VENV:-.venv}"
 uv sync --frozen
 MODEL="${HF_MODEL:-meta-llama/Llama-3.1-8B-Instruct}"
 TAG="${TAG:-llama31-8b}"

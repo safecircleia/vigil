@@ -5,6 +5,7 @@ Stdlib only, so the checks run without torch or laya installed.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 # Files that unpickle or run as Python are refused anywhere in a checkpoint.
@@ -25,6 +26,12 @@ def require_pinned_revision(revision: str | None, what: str) -> str:
             f"got {revision!r}. 'main' is not accepted."
         )
     return revision
+
+
+def trained_max_len(path: str | Path) -> int:
+    """The token window the local checkpoint was trained with (`max_len` in rl_agent_config.json)."""
+    with open(Path(path) / "rl_agent_config.json", encoding="utf-8") as f:
+        return int(json.load(f)["max_len"])
 
 
 def validate_checkpoint_dir(path: str | Path) -> None:

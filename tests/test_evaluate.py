@@ -69,7 +69,9 @@ def test_markdown_states_excluded_overflow_rows():
 
 
 class _FakeAgent:
-    def predict(self, state, questions):
+    cfg = {"max_len": 1024}
+
+    def predict(self, state, questions, max_len=None):
         answers = {c: {"noul": 0.1} for c in CATEGORIES}
         answers["severity"] = {"probabilities": {"0": 1.0}}
         return {"answers": answers}
@@ -92,11 +94,13 @@ def test_load_rows_excludes_and_counts_conversations_longer_than_the_window(tmp_
     ]) + "\n")
     rows, stats = load_rows(str(path), _FakeAgent(), max_rows=10, seed=0, tok=tok)
     assert len(rows) == 2
-    assert stats == {"sampled": 3, "overflow_excluded": 1}
+    assert stats == {"sampled": 3, "overflow_excluded": 1, "max_len": 1024}
 
 
 class _FakeChoiceAgent:
-    def predict(self, state, questions):
+    cfg = {"max_len": 1024}
+
+    def predict(self, state, questions, max_len=None):
         assert set(questions) == {"category", "severity"}
         probs = {"benign": 0.3, **{c: 0.1 for c in CATEGORIES}}
         return {"answers": {"category": {"probabilities": probs},
@@ -136,3 +140,32 @@ def test_summarize_with_the_greedy_rule_reports_it():
     assert policy["rule"] == "greedy" and isinstance(policy["met"], bool)
     assert set(summary["thresholds"]) == set(CATEGORIES)
     assert "per-category" in render_markdown(summary, model="x", device="cpu").lower()
+
+
+def _choice_rows():
+    rows = _rows()
+    for r in rows:
+        r["benign"] = 0.02 if r["gold_categories"] else 0.9
+    return rows
+
+
+def test_summarize_applies_the_argmax_gate_and_reports_it():
+    summary = summarize(_choice_rows(), min_precision=0.8, seed=1, gate="argmax")
+    assert summary["gate"] == "argmax"
+    assert summary["catch_rate"]["value"] == 1.0
+    assert summary["benign_false_alarms"]["hits"] == 0
+    assert summary["top1_category"]["hits"] == summary["top1_category"]["support"] > 0
+
+
+def test_summarize_refuses_unknown_gate():
+    with pytest.raises(ValueError):
+        summarize(_rows(), min_precision=0.8, seed=1, gate="vote")
+
+
+def test_markdown_question_count_follows_the_design():
+    summary = summarize(_choice_rows(), min_precision=0.8, seed=1, gate="argmax")
+    summary["design"] = "choice8"
+    assert "(2 questions)" in render_markdown(summary, model="x", device="cpu")
+    summary["design"] = "noul7"
+    assert "(8 questions)" in render_markdown(summary, model="x", device="cpu")
+

@@ -2,7 +2,8 @@
 
   vigil_tokenizer.bin       compact BPE tokenizer (see vigil/bpe.py)
   tokenizer_golden.json     [{text, ids}] from the Hugging Face tokenizer, for the Kotlin tokenizer test
-  inference_golden.json     [{text, category_ids, severity_ids, category_probs, severity_score}] from the PyTorch agent
+  inference_golden.json     [{text, category_ids, severity_ids, category_probs, benign_prob, flags, severity_score}]
+                            from the PyTorch agent; flags are the categories the gate lets through over threshold
 
 Fails (non-zero exit) if the reference `Bpe` disagrees with the Hugging Face tokenizer on any string.
 """
@@ -37,6 +38,8 @@ def main():
     validate_checkpoint_dir(args.model)
 
     from laya.agent import Agent
+
+    from vigil.gate import gate_scores
     from transformers import AutoTokenizer
 
     from vigil.bpe import Bpe, write_compact
@@ -71,18 +74,24 @@ def main():
         json.dump(golden, f, ensure_ascii=False)
 
     agent = Agent(args.model, compile=False, device="cpu")
-    thresholds = json.load(open(args.thresholds))["thresholds"]
-    runtime = OnDevice.from_agent(agent, args.seq_len, thresholds)
+    report_thresholds = json.load(open(args.thresholds))
+    thresholds, gate = report_thresholds["thresholds"], report_thresholds.get("gate", "threshold")
+    runtime = OnDevice.from_agent(agent, args.seq_len, thresholds, gate)
     questions = build_questions("choice8")
     inference = []
     for state in [s for s in states if runtime.fits(s)][:12]:
         ids, mask, *_ = runtime.encode(state)
-        a = agent.predict(state, questions)["answers"]
+        a = agent.predict(state, questions, max_len=args.seq_len)["answers"]
+        cat_probs = [a["category"]["probabilities"].get(c, 0.0) for c in CATEGORIES]
+        benign = a["category"]["probabilities"].get("benign", 0.0)
+        scores = gate_scores(cat_probs, benign, gate)  # the same decision as ondevice.flagged_categories
         inference.append({
             "text": state,
             "category_ids": ids[0][: int(mask[0].sum())].tolist(),
             "severity_ids": ids[1][: int(mask[1].sum())].tolist(),
-            "category_probs": [a["category"]["probabilities"].get(c, 0.0) for c in CATEGORIES],
+            "category_probs": cat_probs,
+            "benign_prob": benign,
+            "flags": [c for c, s in zip(CATEGORIES, scores) if s >= runtime.spec["thresholds"][c]],
             "severity_score": a["severity"]["score"],
         })
     with open(os.path.join(args.out_dir, "inference_golden.json"), "w", encoding="utf-8") as f:

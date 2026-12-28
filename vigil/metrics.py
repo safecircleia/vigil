@@ -6,6 +6,7 @@ import random
 
 from scipy.stats import binomtest
 
+from vigil.gate import MASKED, top1_category
 from vigil.labels import CATEGORIES
 
 
@@ -71,7 +72,7 @@ def severity_macro_f1(gold: list, pred: list) -> float:
 def pick_threshold(scores: list, golds: list, min_precision: float) -> tuple:
     total_pos = sum(golds)
     best = None  # (recall, threshold)
-    for thr in sorted(set(scores)):
+    for thr in sorted({s for s in scores if s != MASKED}):
         predicted = [s >= thr for s in scores]
         tp = sum(p and g for p, g in zip(predicted, golds))
         n_pred = sum(predicted)
@@ -118,7 +119,7 @@ def pick_thresholds_greedy(rows: list, max_fa: float) -> dict:
     allowed = max_fa * len(benign)
     thresholds, active, n_pos = {}, [], {}
     for cat in CATEGORIES:
-        pos = [r["probs"][cat] for r in rows if cat in r["gold_categories"]]
+        pos = [r["probs"][cat] for r in rows if cat in r["gold_categories"] and r["probs"][cat] != MASKED]
         n_pos[cat] = len(pos)
         thresholds[cat] = min(pos) if pos else 0.5  # a category without validation positives cannot be tuned
         if pos:
@@ -155,6 +156,13 @@ def pick_thresholds_greedy(rows: list, max_fa: float) -> dict:
         thresholds[cat] = new_t
         fa = sum(c > 0 for c in counts)
     return {"thresholds": thresholds, "benign_false_alarms": (fa, len(benign)), "met": fa <= allowed + 1e-9}
+
+
+def top1_accuracy(rows: list) -> tuple:
+    """(risky rows whose top-1 category is a gold category, risky rows); benign counts as a wrong answer."""
+    risky = [r for r in rows if r["gold_categories"]]
+    hits = sum(top1_category(r) in r["gold_categories"] for r in risky)
+    return hits, len(risky)
 
 
 def wilson_interval(k: int, n: int, z: float = 1.96) -> tuple:

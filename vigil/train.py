@@ -125,14 +125,15 @@ def _calibrate(model, calib_items, pad_id, device) -> list:
 
 def train(model_dir, items, output_dir, *, epochs=4, micro_batch=8, grad_accum=4,
           lr_encoder=2.5e-5, lr_head=1e-4, rl_weight=1.0, group_size=4,
-          sigma_start=0.4, sigma_end=0.1, calib_max=1600, max_steps=None, seed=20260922) -> dict:
+          sigma_start=0.4, sigma_end=0.1, calib_max=1600, max_steps=None, seed=20260922,
+          max_len=MAX_LEN) -> dict:
     # ponytail: single-process, add DDP only if one GPU is too slow
     torch.manual_seed(seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     with open(os.path.join(model_dir, "rl_agent_config.json")) as f:
         cfg = json.load(f)
     cfg = {**cfg, "gradient_checkpointing": True, "max_tokens_per_batch": 4096,
-           "max_len": MAX_LEN, "head_max_len": HEAD_MAX_LEN}
+           "max_len": max_len, "head_max_len": HEAD_MAX_LEN}
 
     tok = AutoTokenizer.from_pretrained(os.path.join(model_dir, "tokenizer"))
     model = build_model(cfg, encoder_dir=os.path.join(model_dir, "encoder"))
@@ -200,6 +201,8 @@ def parse_args(argv=None):
     p.add_argument("--calib-max", type=int, default=1600)
     p.add_argument("--max-steps", type=int, default=None)
     p.add_argument("--seed", type=int, default=20260922, help="shuffling, calibration split and RLCD noise")
+    p.add_argument("--max-len", type=int, default=MAX_LEN,
+                   help="window in tokens; must match the --max-len the items were built with")
     return p.parse_args(argv)
 
 
@@ -214,7 +217,7 @@ def main() -> None:
     items = torch.load(a.items, weights_only=True)
     result = train(model_dir, items, a.output_dir, epochs=a.epochs, micro_batch=a.micro_batch,
                    grad_accum=a.grad_accum, rl_weight=a.rl_weight, calib_max=a.calib_max,
-                   max_steps=a.max_steps, seed=a.seed)
+                   max_steps=a.max_steps, seed=a.seed, max_len=a.max_len)
     # Record which base commit the weights were trained from.
     os.makedirs(a.output_dir, exist_ok=True)
     with open(os.path.join(a.output_dir, "BASE_MODEL"), "w") as f:

@@ -11,6 +11,7 @@ import json
 import random
 import statistics
 
+from vigil.gate import GATES, default_gate, gated_row
 from vigil.metrics import (benign_false_alarms, category_catch_rate, pick_thresholds_greedy,
                            pick_thresholds_with_fa_budget)
 
@@ -52,7 +53,9 @@ def _mean_sd(xs: list) -> tuple:
 
 
 def run_experiment(val_rows: list, dep_rows: list, *, n_cals: tuple, weights: tuple, repeats: int,
-                   max_fa: float, rule: str = "greedy") -> dict:
+                   max_fa: float, rule: str = "greedy", gate: str = "threshold") -> dict:
+    val_rows = [gated_row(r, gate) for r in val_rows]
+    dep_rows = [gated_row(r, gate) for r in dep_rows]
     table, base_fa, base_catch = [], [], []
     for n_cal in n_cals:
         for weight in weights:
@@ -83,11 +86,15 @@ def main() -> None:
     p.add_argument("--repeats", type=int, default=10)
     p.add_argument("--max-fa", type=float, default=0.02)
     p.add_argument("--rule", choices=("precision", "greedy"), default="greedy")
+    p.add_argument("--gate", choices=GATES, default=None,
+                   help="default: argmax when the rows carry the benign probability, else threshold")
     a = p.parse_args()
     val = _load(a.val)
     for name, path in (d.split("=", 1) for d in a.dep):
-        t = run_experiment(val, _load(path), n_cals=tuple(a.n_cal), weights=tuple(a.weights),
-                           repeats=a.repeats, max_fa=a.max_fa, rule=a.rule)
+        dep = _load(path)
+        gate = a.gate or default_gate(val)
+        t = run_experiment(val, dep, n_cals=tuple(a.n_cal), weights=tuple(a.weights),
+                           repeats=a.repeats, max_fa=a.max_fa, rule=a.rule, gate=gate)
         print(f"\n== {name}: baseline (validation only) benign FA {t['baseline']['fa_mean']:.1%}, "
               f"catch {t['baseline']['catch_mean']:.1%}  [{a.repeats} random splits]")
         for r in t["rows"]:

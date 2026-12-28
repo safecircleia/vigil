@@ -17,7 +17,8 @@ import numpy as np
 import torch
 
 from vigil.checkpoint import validate_checkpoint_dir
-from vigil.ondevice import OnDevice, decode_category
+from vigil.gate import gate_scores
+from vigil.ondevice import OnDevice, decode_probs
 
 BATCH, MAX_MARKERS = 2, 8
 
@@ -70,27 +71,26 @@ def _rss_mb() -> float:
         return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 1e6
 
 
+QUANT_VARIANTS = ("w8", "emb8")
+
+
 def quantize(src: str, dst: str, variant: str) -> None:
     """Weight-only variants: weights stored small, compute stays float.
 
     w8: every supported op int8 (per channel). emb8: only the embedding table int8, so the
-    transformer weights keep full precision. fp16: float16 weights. emb8_fc16: embedding int8,
-    matmul weights float16.
+    transformer weights keep full precision. The float16 variants failed in the quantizer
+    (BATCH_MATMUL has no FLOAT_CASTING), so they are not offered.
     """
-    from ai_edge_quantizer import quantizer, recipe
-    from ai_edge_quantizer.qtyping import TFLOperationName as Op
-    from ai_edge_quantizer.algorithm_manager import AlgorithmName
+    from litert_quantizer import quantizer, recipe
+    from litert_quantizer.qtyping import TFLOperationName as Op
 
+    if variant not in QUANT_VARIANTS:
+        raise ValueError(f"variant must be one of {QUANT_VARIANTS}, got {variant!r}")
     qt = quantizer.Quantizer(src)
     if variant == "w8":
         qt.load_quantization_recipe(recipe.weight_only_wi8_afp32())
     else:
-        embedding_bits = 16 if variant == "fp16" else 8
-        kw = {"algorithm_key": AlgorithmName.FLOAT_CASTING} if embedding_bits == 16 else {}
-        qt.add_weight_only_config(".*", Op.EMBEDDING_LOOKUP, embedding_bits, **kw)
-        if variant in ("fp16", "emb8_fc16"):
-            for op in (Op.FULLY_CONNECTED, Op.BATCH_MATMUL):
-                qt.add_weight_only_config(".*", op, 16, algorithm_key=AlgorithmName.FLOAT_CASTING)
+        qt.add_weight_only_config(".*", Op.EMBEDDING_LOOKUP, 8)
     qt.quantize().export_model(dst, overwrite=True)
 
 
@@ -114,10 +114,18 @@ def run_tflite(path: str, runtime: OnDevice, states: list, threads: int) -> tupl
     return logits, lat, rss
 
 
-def compare(name, logits, lat, rss, runtime, ref_cat, ref_sev, thresholds):
-    cats = np.array([decode_category(l, runtime.spec)[0] for l in logits])
-    sevs = np.array([decode_category(l, runtime.spec)[1] for l in logits])
-    flags, ref_flags = cats >= thresholds, ref_cat >= thresholds
+def _flags(cats, benign, thresholds, gate):
+    """Per-category decisions under the gate, one row per conversation."""
+    return np.array([np.array(gate_scores(c, b, gate)) >= thresholds for c, b in zip(cats, benign)])
+
+
+def compare(name, logits, lat, rss, runtime, ref_cat, ref_benign, ref_sev, thresholds, gate):
+    decoded = [decode_probs(l, runtime.spec) for l in logits]
+    benign = np.array([d[0] for d in decoded])
+    cats = np.array([d[1] for d in decoded])
+    sevs = np.array([d[2] for d in decoded])
+    flags = _flags(cats, benign, thresholds, gate)
+    ref_flags = _flags(ref_cat, ref_benign, thresholds, gate)
     log_drift = np.abs(np.log(np.clip(cats, 1e-9, 1)) - np.log(np.clip(ref_cat, 1e-9, 1)))
     lat = sorted(lat)
     return {
@@ -154,21 +162,20 @@ def main():
 
     os.makedirs(args.out_dir, exist_ok=True)
     agent = Agent(args.model, compile=False, device="cpu")
-    thresholds_by_cat = json.load(open(args.thresholds))["thresholds"]
-    runtime = OnDevice.from_agent(agent, args.seq_len, thresholds_by_cat)
+    report_thresholds = json.load(open(args.thresholds))
+    thresholds_by_cat = report_thresholds["thresholds"]
+    gate = report_thresholds.get("gate", "threshold")
+    runtime = OnDevice.from_agent(agent, args.seq_len, thresholds_by_cat, gate)
     spec_path = os.path.join(args.out_dir, "vigil_spec.json")
     json.dump(runtime.spec, open(spec_path, "w"), indent=1)
 
     fp32 = os.path.join(args.out_dir, f"vigil_s{args.seq_len}_fp32.tflite")
     convert(agent, args.seq_len, fp32)
     paths = [fp32]
-    for variant in ("w8", "emb8", "fp16", "emb8_fc16"):
+    for variant in QUANT_VARIANTS:  # a failure here fails the job: a missing variant must not look like success
         path = os.path.join(args.out_dir, f"vigil_s{args.seq_len}_{variant}.tflite")
-        try:
-            quantize(fp32, path, variant)
-            paths.append(path)
-        except Exception as exc:  # a recipe the quantizer rejects must not lose the other variants
-            print(f"variant {variant} skipped: {exc!r}", flush=True)
+        quantize(fp32, path, variant)
+        paths.append(path)
 
     lines = [l for l in open(args.eval, encoding="utf-8") if l.strip()]
     random.Random(7).shuffle(lines)
@@ -176,18 +183,20 @@ def main():
     fits = [s for s in states if runtime.fits(s)]
     states = fits[: args.rows]
     questions = build_questions("choice8")
-    ref_cat, ref_sev = [], []
+    ref_cat, ref_benign, ref_sev = [], [], []
     for s in states:
-        a = agent.predict(s, questions)["answers"]
+        a = agent.predict(s, questions, max_len=args.seq_len)["answers"]
         ref_cat.append([a["category"]["probabilities"].get(c, 0.0) for c in CATEGORIES])
+        ref_benign.append(a["category"]["probabilities"].get("benign", 0.0))
         ref_sev.append(a["severity"]["score"])
-    ref_cat, ref_sev = np.array(ref_cat), np.array(ref_sev)
+    ref_cat, ref_benign, ref_sev = np.array(ref_cat), np.array(ref_benign), np.array(ref_sev)
     thresholds = np.array([thresholds_by_cat[c] for c in CATEGORIES])
 
-    report = {"seq_len": args.seq_len, "rows": len(states), "rows_skipped_overflow": len(lines[: args.rows * 2]) - len(fits[: args.rows * 2]), "variants": []}
+    report = {"seq_len": args.seq_len, "gate": gate, "rows": len(states), "rows_skipped_overflow": len(lines[: args.rows * 2]) - len(fits[: args.rows * 2]), "variants": []}
     for path in paths:
         logits, lat, rss = run_tflite(path, runtime, states, args.threads)
-        report["variants"].append(compare(path, logits, lat, rss, runtime, ref_cat, ref_sev, thresholds))
+        report["variants"].append(compare(path, logits, lat, rss, runtime, ref_cat, ref_benign, ref_sev,
+                                          thresholds, gate))
         print(json.dumps(report["variants"][-1]), flush=True)
     json.dump(report, open(os.path.join(args.out_dir, "report.json"), "w"), indent=1)
 

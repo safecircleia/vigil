@@ -8,11 +8,12 @@
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 cd "${VIGIL_DIR:-$SLURM_SUBMIT_DIR}"
+export UV_PROJECT_ENVIRONMENT="${VENV:-.venv}"
 uv sync --frozen --extra export
 SRC="${CHECKPOINT:?set CHECKPOINT via --export=ALL,CHECKPOINT=...}"
 # Work on node-local disk: onnxruntime memory-maps the 1.2 GB external-data file, and the job died
 # with SIGBUS (exit 135) when that file lived on the NFS-backed /slurm filesystem.
-WORK="$(mktemp -d /tmp/vigil-export-XXXXXX)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/vigil-export-XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 CK="$WORK/ckpt"
 cp -r "$SRC" "$CK"

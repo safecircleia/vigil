@@ -5,18 +5,20 @@ Usage: python scripts/false_alarm_confidence.py <eval-output-dir> <generated.jso
 import json
 import sys
 
+from vigil.gate import gated_row
 from vigil.metrics import flagged
 
 out_dir, data = sys.argv[1], sys.argv[2]
 meta = [json.loads(line)["meta"] for line in open(data, encoding="utf-8")]
 rows = json.load(open(f"{out_dir}/rows.json"))
-th = json.load(open(f"{out_dir}/report.json"))["thresholds"]
+report = json.load(open(f"{out_dir}/report.json"))
+th, gate = report["thresholds"], report.get("gate", "threshold")
 assert len(rows) == len(meta)
 tops = []
 for r, m in zip(rows, meta):
     if m["category"] != "benign":
         continue
-    fl = flagged(r["probs"], th)
+    fl = flagged(gated_row(r, gate)["probs"], th)
     if fl:
         tops.append(max(r["probs"][c] for c in fl))
 n_benign = sum(m["category"] == "benign" for m in meta)
