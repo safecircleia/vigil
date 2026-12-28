@@ -4,8 +4,8 @@ Written 2026-12-28, before any new model was trained.
 
 **Baseline:** the published checkpoint (`c1-choice8`) and, for the recipe, the
 mean over its three seeds (`c1` to `c3`).
-**Data:** the shared frozen test set (built by Horizon's `data/quality`, judged
-by a model that labelled no training row) and Horizon's `data/test_gold`.
+**Data:** a frozen test set judged by a model that labelled no training row, and
+a small hand-written set of harmless chats.
 **Method:** thresholds are fitted on the validation file only (2% benign
 false-alarm budget) and applied unchanged to the test sets, at the window the
 export uses (`--max-len 512` until the export changes).
