@@ -13,6 +13,11 @@ a small hand-written set of harmless chats. The rule applies to the frozen rows
 where the source label and the test judge agree on benign vs risky, because the
 source labels are noisy; the same figures on all rows are reported next to it.
 (Narrowed on 2026-12-28, before any model had scored the frozen set.)
+The rule also leaves out rows with letters from a script neither English nor
+Spanish uses (a generator fault) and reads each row's language from its text,
+because source tags are wrong for many Spanish rows; the all-rows figures keep
+every row and its source tag. (Added 2026-12-28 after a label audit, while the
+published models were being scored and before any of their scores was read.)
 **Method:** thresholds are fitted on the validation file only (2% benign
 false-alarm budget) and applied unchanged to the test sets, at the window the
 export uses (`--max-len 512` until the export changes).
