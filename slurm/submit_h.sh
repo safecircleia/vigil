@@ -38,19 +38,28 @@ if (( ${#missing[@]} )); then
   exit 1
 fi
 
+sb() { # sbatch --parsable, retried: Slurm here sometimes calls a long but valid chain "circular"
+  local id attempt
+  for attempt in 1 2 3 4 5; do
+    if id=$(sbatch --parsable "$@" | grep -E '^[0-9]+'); then echo "${id%%;*}"; return; fi
+    echo "sbatch failed, attempt $attempt of 5" >&2
+  done
+  return 1
+}
+
 for d in $DESIGN_LIST; do
   gates="threshold"; [ "$d" = noul7 ] || gates="argmax threshold"
-  pre=$(sbatch --parsable -p cpu --export=ALL,INPUT="$horizon",NAME="$prefix-hz-$d",DESIGN="$d",TRAIN_CONVERSATIONS=0,SOURCE_TAG=hz,BASE_REVISION="$BASE_REVISION" slurm/preprocess.sbatch)
-  mg=$(sbatch --parsable -p cpu --dependency=afterok:"$pre" --export=ALL,FILES="data/items/$stem-$d.pt+data/items/$prefix-hz-$d.pt",OUT="data/items/$prefix-$d.pt" slurm/merge.sbatch)
+  pre=$(sb -p cpu --export=ALL,INPUT="$horizon",NAME="$prefix-hz-$d",DESIGN="$d",TRAIN_CONVERSATIONS=0,SOURCE_TAG=hz,BASE_REVISION="$BASE_REVISION" slurm/preprocess.sbatch)
+  mg=$(sb -p cpu --dependency=afterok:"$pre" --export=ALL,FILES="data/items/$stem-$d.pt+data/items/$prefix-hz-$d.pt",OUT="data/items/$prefix-$d.pt" slurm/merge.sbatch)
   for seed in "$@"; do
     run="$prefix$seed"
-    tr=$(sbatch --parsable -p gpu --dependency=afterok:"$mg" --export=ALL,ITEMS="data/items/$prefix-$d.pt",OUT="experiments/$run-$d",EPOCHS=2,SEED="$seed",BASE_REVISION="$BASE_REVISION" slurm/train.sbatch)
+    tr=$(sb -p gpu --dependency=afterok:"$mg" --export=ALL,ITEMS="data/items/$prefix-$d.pt",OUT="experiments/$run-$d",EPOCHS=2,SEED="$seed",BASE_REVISION="$BASE_REVISION" slurm/train.sbatch)
     for gate in $gates; do
-      ev=$(sbatch --parsable -p gpu --dependency=afterok:"$tr" --export=ALL,MODEL="experiments/$run-$d",EVAL="$VAL",OUT="experiments/$run-$d-$gate-val",DESIGN="$d",MAX_FA=0.02,RULE=greedy,GATE="$gate",MAX_ROWS="$MAX_ROWS" slurm/evaluate.sbatch)
+      ev=$(sb -p gpu --dependency=afterok:"$tr" --export=ALL,MODEL="experiments/$run-$d",EVAL="$VAL",OUT="experiments/$run-$d-$gate-val",DESIGN="$d",MAX_FA=0.02,RULE=greedy,GATE="$gate",MAX_ROWS="$MAX_ROWS" slurm/evaluate.sbatch)
       ids="train=$tr val=$ev"
       for ts in "${TEST_SETS[@]}"; do
         t=${ts%%:*}; file=${ts#*:}
-        j=$(sbatch --parsable -p gpu --dependency=afterok:"$ev" --export=ALL,MODEL="experiments/$run-$d",EVAL="$file",THRESHOLDS="experiments/$run-$d-$gate-val/report.json",OUT="experiments/$run-$d-$gate-$t",DESIGN="$d",GATE="$gate",MAX_ROWS="$MAX_ROWS" slurm/evaluate.sbatch)
+        j=$(sb -p gpu --dependency=afterok:"$ev" --export=ALL,MODEL="experiments/$run-$d",EVAL="$file",THRESHOLDS="experiments/$run-$d-$gate-val/report.json",OUT="experiments/$run-$d-$gate-$t",DESIGN="$d",GATE="$gate",MAX_ROWS="$MAX_ROWS" slurm/evaluate.sbatch)
         ids="$ids $t=$j"
       done
       echo "$run/$d/$gate: $ids"

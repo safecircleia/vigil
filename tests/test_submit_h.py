@@ -70,3 +70,11 @@ def test_test_sets_must_be_named_pairs(project):
     result = _run(project, ["run", "mix7", "horizon.jsonl", "1"], TESTS="llama.jsonl")
     assert result.returncode == 2
     assert _submitted(project) == []
+
+
+def test_a_rejected_submission_is_retried(project):
+    flaky = 'if [ ! -e "$SBATCH_LOG.failed" ]; then touch "$SBATCH_LOG.failed"; exit 1; fi\n'
+    (project / "bin/sbatch").write_text(STUB.replace("\n", "\n" + flaky, 1))
+    result = _run(project, ["run", "mix7", "horizon.jsonl", "1"])
+    assert result.returncode == 0, result.stderr
+    assert len(_submitted(project)) == 7
