@@ -1,9 +1,13 @@
 # When a new checkpoint replaces the published one
 
-Written 2026-12-28, before any new model was trained.
+Written 2026-12-28, before any new model was trained. The same day, before any
+model had scored the frozen set, the rows it applies to were narrowed and the
+rules for gates, seeds and shared chats below were added.
 
 **Baseline:** the published checkpoint (`c1-choice8`) and, for the recipe, the
-mean over its three seeds (`c1` to `c3`).
+mean over its three seeds (`c1` to `c3`). Its thresholds are refitted on the
+same validation file as the new runs'; the thresholds it shipped with are
+reported next to it.
 **Data:** a frozen test set judged by a model that labelled no training row, and
 a small hand-written set of harmless chats. The rule applies to the frozen rows
 where the source label and the test judge agree on benign vs risky, because the
@@ -13,8 +17,19 @@ source labels are noisy; the same figures on all rows are reported next to it.
 false-alarm budget) and applied unchanged to the test sets, at the window the
 export uses (`--max-len 512` until the export changes).
 
-A new recipe replaces the old one only if, averaged over at least three seeds,
-and also for the seed that would be exported:
+**Gate:** both sides are read with the same decision rule, so a new rule cannot
+pass an old model for a new one. The rule that decides is `threshold`, which the
+shipped app runs; `argmax` needs a change in the app, so its results, on both
+sides and against the published model, are reported only as the case for that
+change.
+
+**Shared chats:** a frozen or gold row found in the training data of either side
+is left out for both.
+
+A new recipe replaces the old one only if it passes all of the following twice:
+averaged over at least three seeds (against the mean of `c1` to `c3`), and for
+the seed that would be exported (against `c1`). That seed is the one with the
+highest validation catch under the `threshold` rule.
 
 1. Benign false alarms on the frozen test set are lower.
 2. Catch (a correct category flagged) is at most 1 point lower.
