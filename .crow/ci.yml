@@ -10,7 +10,7 @@ cache:
 
 steps:
   - name: test
-    image: ghcr.io/astral-sh/uv:python3.11-bookworm
+    image: ghcr.io/astral-sh/uv:python3.12-bookworm
     environment:
       UV_CACHE_DIR: ${CI_WORKSPACE}/.cache/uv
     commands:
