@@ -536,7 +536,7 @@ wheels = [
 
 [[package]]
 name = "laya"
-version = "0.7.0"
+version = "0.7.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography" },
@@ -547,9 +547,9 @@ dependencies = [
     { name = "transformers" },
     { name = "vegaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/10/fa/a8290b5880d9b7d5737af34386bad69ad1a8807fa2188a597f3256a6ac60/laya-0.7.0.tar.gz", hash = "sha256:d114005b961949e5202d4040a13db2340aa559cd3c7e38db7b13265cdcea6eeb", size = 2987600, upload-time = "2026-12-26T09:10:12.765Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9b/30/e747e555ee79e19eb9ffaacb6a064cf4d4980fbd31faad381c2ed02796b6/laya-0.7.1.tar.gz", hash = "sha256:5c00e2ea2fe0cda4495a69955f75011df2590c09652af9eadb9a88b6fff0251e", size = 2968948, upload-time = "2026-12-29T05:07:37.007Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/85/a5/223c066cad08b3809bf5261f57a6802b69bef7e511050ebf006831291153/laya-0.7.0-py3-none-any.whl", hash = "sha256:628fd1ff83de20ba7d280637707851790af96c7a280c542164c52eb0e86928f7", size = 1956120, upload-time = "2026-12-26T09:10:10.575Z" },
+    { url = "https://files.pythonhosted.org/packages/b3/40/d079924e103958716236e906aeba81ba75a2b530de12c807f44e2e913675/laya-0.7.1-py3-none-any.whl", hash = "sha256:e568115c0faa48797630f9661bbbefec37485d3ec0120c1069a31f69ffe8448b", size = 1943514, upload-time = "2026-12-29T05:07:35.529Z" },
 ]
 
 [[package]]
@@ -1957,7 +1957,7 @@ dev = [
 requires-dist = [
     { name = "datasets", specifier = ">=5.2.0" },
     { name = "huggingface-hub", specifier = ">=2.8.0" },
-    { name = "laya", specifier = ">=0.7.0" },
+    { name = "laya", specifier = ">=0.7.1" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "onnx", marker = "extra == 'export'", specifier = ">=1.24.0" },
     { name = "onnxruntime", marker = "extra == 'export'", specifier = ">=1.32.0" },
