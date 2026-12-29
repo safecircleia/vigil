@@ -33,7 +33,7 @@ case "${STEP:?set STEP}" in
     uv run python scripts/export_onnx.py --model "$WORK/ckpt" --output "$WORK/ckpt/vigil.onnx"
     uv run python -m vigil.bench latency --model-dir "$WORK/ckpt" --onnx "$WORK/ckpt/vigil.onnx" --set "$B/set.jsonl" --out "$B/latency-vigil.json"
     for t in baseline focus; do
-      m=$([ "$t" = baseline ] && echo "$HZ/models/baseline-20260924/horizon-mobile-int8_q8_ekv1280.litertlm" || echo "$HZ/models/mobile-standard/horizon-mobile-int8_q8_ekv1280.litertlm")
+      m=$([ "$t" = baseline ] && echo "${HZ_BASELINE_MODEL:?}" || echo "${HZ_FOCUS_MODEL:?}")
       "$HZPY" scripts/horizon_predict.py --horizon-dir "$HZ" --model "$m" --set "$B/set.jsonl" --out "$B/latency-horizon-$t.json" --latency
     done ;;
   score)
