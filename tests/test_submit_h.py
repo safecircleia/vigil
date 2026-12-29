@@ -52,6 +52,15 @@ def test_default_run_submits_choice8_only_on_the_green_validation_file(project):
     assert any("GATE=argmax" in c for c in calls) and any("GATE=threshold" in c for c in calls)
 
 
+def test_scoring_uses_the_export_window_and_training_is_left_alone(project):
+    result = _run(project, ["run", "mix7", "horizon.jsonl", "1"])
+    assert result.returncode == 0, result.stderr
+    calls = _submitted(project)
+    scoring = [c for c in calls if c.endswith("slurm/evaluate.sbatch")]
+    assert len(scoring) == 4 and all("MAX_LEN=512" in c for c in scoring)
+    assert not any("MAX_LEN=" in c for c in calls if c not in scoring)
+
+
 def test_missing_input_fails_before_anything_is_submitted(project):
     (project / "data/items/mix7-choice8.pt").unlink()
     result = _run(project, ["run", "mix7", "horizon.jsonl", "1"])
