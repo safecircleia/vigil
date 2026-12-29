@@ -35,7 +35,9 @@ is left out for both.
 A new recipe replaces the old one only if it passes all of the following twice:
 averaged over at least three seeds (against the mean of `c1` to `c3`), and for
 the seed that would be exported (against `c1`). That seed is the one with the
-highest validation catch under the `threshold` rule.
+highest validation catch under the `threshold` rule; a tie goes to the lower
+validation false-alarm rate, then the lower seed number. The tie-break was added
+after the 2026-12 retrain, where two seeds tied and the first in run order was taken.
 
 1. Benign false alarms on the frozen test set are lower.
 2. Catch (a correct category flagged) is at most 1 point lower.
