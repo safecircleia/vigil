@@ -135,7 +135,7 @@ fp32 is the one to ship: thresholds are tiny (0.004 to 0.12), so int8 drift flip
 
 Every experiment is written up with setup, results, and caveats:
 
-[pilot](docs/results/pilot.md) · [cross-generator](docs/results/xgen.md) · [mixed training](docs/results/mixed-training.md) · [false-alarm audit](docs/results/false-alarm-audit.md) · [FA budget](docs/results/fa-budget.md) · [rounds 2-4](docs/results/round2.md) · [seeds + hard negatives](docs/results/seeds-hardneg.md) · [banter](docs/results/banter.md) · [deploy calibration](docs/results/deploy-calibration.md) · [LiteRT export](docs/results/litert-export.md)
+[pilot](docs/results/pilot.md) · [cross-generator](docs/results/xgen.md) · [mixed training](docs/results/mixed-training.md) · [false-alarm audit](docs/results/false-alarm-audit.md) · [FA budget](docs/results/fa-budget.md) · [rounds 2-4](docs/results/round2.md) · [seeds + hard negatives](docs/results/seeds-hardneg.md) · [banter](docs/results/banter.md) · [deploy calibration](docs/results/deploy-calibration.md) · [LiteRT export](docs/results/litert-export.md) · [retrain with Horizon data](docs/results/retrain-2026-12.md)
 
 ## Releases
 
