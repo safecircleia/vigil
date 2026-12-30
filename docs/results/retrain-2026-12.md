@@ -146,7 +146,8 @@ flags (%, agreed rows):
 
 The new model calls more high and critical chats medium under both kinds of label (few of them low:
 1.2%, published 2.3%). This **fails check 5**, for seed 2 and for the mean of the three new seeds
-(40.1% against 31.9% for `c1`-`c3`).
+(40.1% against 31.9% for `c1`-`c3`). The check's other half passes: the new model shows fewer low
+and medium chats as high or critical.
 
 - On the chats that the source and the judge both call high or critical, the published model shows
   13.4% below `high` and the new seed 2 shows 25.2%. So it is not only the two labellers disagreeing.

@@ -44,8 +44,10 @@ after the 2026-12 retrain, where two seeds tied and the first in run order was t
 2. Catch (a correct category flagged) is at most 1 point lower.
 3. In each language: catch at most 2 points lower, false alarms no higher.
 4. No more gold benign chats are flagged.
-5. No larger share of high or critical chats is shown below `high` than with the published model,
-   among the frozen rows the rule applies to that each model flags. The level is read as the app reads it:
-   the most likely level above "none". Added on 2026-12-30, after the 2026-12 retrain was scored.
+5. Among the frozen rows the rule applies to that each model flags, no larger share of high or critical
+   chats is shown below `high` than with the baseline, and no larger share of low or medium chats is shown
+   as `high` or `critical`. The level is read as the app reads it: the most likely level above "none".
+   Added on 2026-12-30, after the 2026-12 retrain was scored; the second half stops the first from being
+   met by calling everything `high`.
 
 Per-generator false alarms are reported next to the result.
