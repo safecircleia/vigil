@@ -6,30 +6,30 @@ build-backend = "setuptools.build_meta"
 name = "vigil"
 version = "0.1.0"
 description = "Vigil: Laya-based typed-decision child-safety classifier"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 dependencies = [
-  "laya>=0.3.21",
-  "torch",
-  "transformers>=4.48",
-  "safetensors",
-  "huggingface_hub",
-  "datasets>=3.0",
-  "scipy",
-  "numpy",
-  "pyarrow>=25.0.1",
+  "laya>=0.7.1",
+  "torch>=2.16.0",
+  "transformers>=5.27.1",
+  "safetensors>=0.8.0",
+  "huggingface_hub>=2.8.0",
+  "datasets>=5.2.0",
+  "scipy>=1.18.1",
+  "numpy>=2.5.5",
+  "pyarrow>=27.0.0",
 ]
 
 [project.optional-dependencies]
 export = [
-    "onnx>=1.23.0",
-    "onnxruntime>=1.30.0",
+    "onnx>=1.24.0",
+    "onnxruntime>=1.32.0",
     "onnxscript>=0.7.2",
 ]
 
 [dependency-groups]
-dev = ["pytest"]
+dev = ["pytest>=9.2.0"]
 
 [tool.setuptools.packages.find]
 include = ["vigil*"]

@@ -11,7 +11,7 @@ import torch
 from vigil.labels import Labels, LabelError, is_refusal, parse_target
 from vigil.questions import DESIGNS
 from vigil.checkpoint import require_pinned_revision
-from vigil.rows import BASE_MODEL_ID, RowError, build_items, split_messages
+from vigil.rows import BASE_MODEL_ID, MAX_LEN, RowError, build_items, split_messages
 
 
 def stratum(labels: Labels) -> str:
@@ -52,12 +52,15 @@ def _read_rows(input_path: str, max_malformed: int):
             if not line.strip():
                 continue
             try:
-                state, raw = split_messages(json.loads(line)["messages"])
+                row = json.loads(line)
+                state, raw = split_messages(row["messages"])
                 if is_refusal(raw):
                     refusals += 1
                     continue
                 labels = parse_target(raw)
-                generated = "meta" in json.loads(line)  # generated rows: severity is by construction, not trusted
+                # Generated rows carry a severity by construction, which is not
+                # trusted. A judge's severity (meta.severity_source) is.
+                generated = "meta" in row and row["meta"].get("severity_source") != "judge"
             except (KeyError, json.JSONDecodeError, RowError, LabelError) as exc:
                 malformed += 1
                 if malformed > max_malformed:
@@ -68,7 +71,8 @@ def _read_rows(input_path: str, max_malformed: int):
 
 
 def run(input_path, output_path, report_path, tok, *, train_conversations=0,
-        seed=20260922, overflow="drop", max_malformed=0, design="noul7", source_tag="h") -> dict:
+        seed=20260922, overflow="keep_recent", max_malformed=0, design="noul7", source_tag="h",
+        max_len=MAX_LEN) -> dict:
     parsed, malformed, refusals = _read_rows(input_path, max_malformed)
     picked = stratified_indices([stratum(lab) for _, lab, _ in parsed], train_conversations, seed)
 
@@ -77,7 +81,7 @@ def run(input_path, output_path, report_path, tok, *, train_conversations=0,
     for i in picked:
         state, labels, generated = parsed[i]
         conv_items, was_over = build_items(tok, state, labels, overflow=overflow, design=design,
-                                           include_severity=not generated)
+                                           include_severity=not generated, max_len=max_len)
         overflowed += was_over
         if conv_items is None:
             dropped += 1
@@ -102,6 +106,7 @@ def run(input_path, output_path, report_path, tok, *, train_conversations=0,
         "design": design,
         "source_tag": source_tag,
         "overflow_policy": overflow,
+        "max_len": max_len,
         "seed": seed,
     }
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
@@ -125,7 +130,9 @@ def main() -> None:
                    help="commit sha (or tag) of --model-id; required, 'main' is refused")
     p.add_argument("--train-conversations", type=int, default=0, help="0 = all")
     p.add_argument("--seed", type=int, default=20260922)
-    p.add_argument("--overflow", choices=["drop", "keep_recent"], default="drop")
+    p.add_argument("--overflow", choices=["drop", "keep_recent"], default="keep_recent",
+                   help="keep_recent keeps the newest tokens, as the device does; drop skips the conversation")
+    p.add_argument("--max-len", type=int, default=MAX_LEN, help="window in tokens")
     p.add_argument("--max-malformed", type=int, default=0)
     p.add_argument("--design", choices=DESIGNS, default="noul7")
     p.add_argument("--source-tag", default="h", help="prefix of the conversation ids; must differ per source")
@@ -137,7 +144,7 @@ def main() -> None:
     tok = AutoTokenizer.from_pretrained(os.path.join(model_dir, "tokenizer"))
     report = run(a.input, a.output, a.report, tok, train_conversations=a.train_conversations,
                  seed=a.seed, overflow=a.overflow, max_malformed=a.max_malformed, design=a.design,
-                 source_tag=a.source_tag)
+                 source_tag=a.source_tag, max_len=a.max_len)
     print(json.dumps(report, indent=2))
 
 

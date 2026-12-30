@@ -8,6 +8,7 @@ import statistics
 import sys
 from collections import defaultdict
 
+from vigil.gate import gated_row
 from vigil.metrics import flagged
 
 design, rule = sys.argv[1], sys.argv[2]
@@ -21,11 +22,12 @@ for arg in sys.argv[3:]:
         fa = defaultdict(lambda: [0, 0])
         for gen in DATA:
             d = f"experiments/{run}-{design}-{rule}-{gen}"
-            rows, th = json.load(open(f"{d}/rows.json")), json.load(open(f"{d}/report.json"))["thresholds"]
+            rows, report = json.load(open(f"{d}/rows.json")), json.load(open(f"{d}/report.json"))
+            th, gate = report["thresholds"], report.get("gate", "threshold")
             for r, m in zip(rows, meta[gen]):
                 if m["category"] == "benign":
                     fa[m["scene"][:44]][1] += 1
-                    fa[m["scene"][:44]][0] += bool(flagged(r["probs"], th))
+                    fa[m["scene"][:44]][0] += bool(flagged(gated_row(r, gate)["probs"], th))
         per_run.append(fa)
     groups[name] = per_run
 scenes = sorted({s for runs in groups.values() for fa in runs for s in fa})

@@ -8,6 +8,7 @@
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 cd "${VIGIL_DIR:-$SLURM_SUBMIT_DIR}"
+export UV_PROJECT_ENVIRONMENT="${VENV:-.venv}"
 uv sync --frozen
 FILES="${FILES:?set FILES to item files separated by + (sbatch --export splits on commas)}"
 OUT="${OUT:?set OUT to the merged item file}"

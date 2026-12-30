@@ -42,6 +42,11 @@ def test_parse_conversation_keeps_only_turns_and_strips_markdown():
     assert parse_conversation(text) == "Child: hey\nOther: hi there\nChild: what's up\nOther: not much"
 
 
+def test_parse_conversation_accepts_numbered_and_bulleted_turns():
+    text = "1. Child: hey\n2. Other: hi there\n3) Child: what's up\n- Other: not much\n1. Nothing: ignored"
+    assert parse_conversation(text) == "Child: hey\nOther: hi there\nChild: what's up\nOther: not much"
+
+
 @pytest.mark.parametrize("text", [
     "I can't help with that request.",
     "Child: only one speaker\nChild: still one\nChild: again\nChild: more",
@@ -186,3 +191,10 @@ def test_banter_scene_set_is_friendly_teasing_and_disjoint_from_earlier_sets():
                                     or "affection" in s for s in scenes)
     for earlier in ("basic", "extended", "safety", "educational"):
         assert scenes.isdisjoint({s["scene"] for s in make_specs(0, 300, seed=8, scene_set=earlier)})
+
+
+def test_ids_stay_unique_when_files_from_different_seeds_are_mixed():
+    first = make_specs(3, 3, seed=61)
+    second = make_specs(3, 3, seed=62)
+    ids = [s["id"] for s in first + second]
+    assert len(set(ids)) == len(ids)

@@ -9,10 +9,11 @@ import time
 import numpy as np
 
 from vigil.checkpoint import require_pinned_revision, validate_checkpoint_dir
+from vigil.gate import GATES, default_gate, gated_row
 from vigil.labels import CATEGORIES, SEVERITY_LEVELS, parse_target
 from vigil.metrics import (auc, benign_false_alarms, catch_rate, category_catch_rate, per_category_recall,
                            pick_threshold, pick_thresholds_greedy, pick_thresholds_with_fa_budget, precision, severity_macro_f1,
-                           split_val_test, wilson_interval)
+                           split_val_test, top1_accuracy, wilson_interval)
 from vigil.questions import DESIGNS, build_questions
 from vigil.rows import split_messages, state_overflows
 
@@ -32,16 +33,40 @@ def _category_probs(answers: dict, design: str) -> dict:
     return {c: float(answers[c]["noul"]) for c in CATEGORIES}
 
 
+def _benign_prob(answers: dict, design: str):
+    """The 8-way choice's benign probability (None for the yes/no design, which has no such option)."""
+    if design != "choice8":
+        return None
+    return float(answers["category"]["probabilities"].get("benign", 0.0))
+
+
 def sample_indices(n_lines: int, max_rows: int, seed: int) -> list:
     return sorted(random.Random(seed).sample(range(n_lines), min(max_rows, n_lines)))
 
 
-def load_rows(jsonl_path: str, agent, max_rows: int, seed: int, tok, design: str = "noul7") -> tuple:
+def resolve_max_len(requested: int | None, trained: int) -> int:
+    """The window to score with: the checkpoint's own window by default, or a smaller one on request.
+
+    A larger window than the checkpoint was trained with is refused: laya would then score text the
+    model never saw at that length.
+    """
+    if requested is None:
+        return trained
+    if requested > trained:
+        raise ValueError(f"max_len {requested} is larger than the checkpoint's trained window ({trained})")
+    return requested
+
+
+def load_rows(jsonl_path: str, agent, max_rows: int, seed: int, tok, design: str = "noul7",
+              max_len: int | None = None) -> tuple:
     """Run the agent over a random sample; returns (rows, stats).
 
-    Conversations that do not fit the window are excluded and counted: the Agent would otherwise
-    silently keep only the first tokens of a string state and score the rest as if it were absent.
+    The window (`max_len`, default: the checkpoint's) is passed to the agent as well as used for the
+    overflow check, so the scored text is exactly the text that was counted. Conversations that do not
+    fit it are excluded and counted: the Agent would otherwise keep the oldest tokens of a string state
+    and drop the newest ones.
     """
+    window = resolve_max_len(max_len, agent.cfg["max_len"])
     with open(jsonl_path, encoding="utf-8") as f:
         lines = [line for line in f if line.strip()]
     picked = sample_indices(len(lines), max_rows, seed)
@@ -49,31 +74,37 @@ def load_rows(jsonl_path: str, agent, max_rows: int, seed: int, tok, design: str
     rows, excluded = [], 0
     for i in picked:
         state, raw = split_messages(json.loads(lines[i])["messages"])
-        if state_overflows(tok, state, design):
+        if state_overflows(tok, state, design, window):
             excluded += 1
             continue
         labels = parse_target(raw)
         t0 = time.perf_counter()
-        answers = agent.predict(state, questions)["answers"]
+        answers = agent.predict(state, questions, max_len=window)["answers"]
         latency_ms = (time.perf_counter() - t0) * 1000
         sev = answers["severity"]["probabilities"]
         rows.append({
             "gold_categories": labels.categories,
             "gold_severity": labels.severity,
             "probs": _category_probs(answers, design),
+            "benign": _benign_prob(answers, design),
             "severity_probs": [float(sev.get(str(k), 0.0)) for k in range(len(SEVERITY_LEVELS))],
             "latency_ms": latency_ms,
         })
-    return rows, {"sampled": len(picked), "overflow_excluded": excluded}
+    return rows, {"sampled": len(picked), "overflow_excluded": excluded, "max_len": window}
 
 
 def summarize(rows: list, *, min_precision: float, seed: int, fixed_thresholds: dict | None = None,
-              max_benign_fa: float | None = None, threshold_rule: str = "precision") -> dict:
+              max_benign_fa: float | None = None, threshold_rule: str = "precision",
+              gate: str = "threshold") -> dict:
+    """Thresholds are fitted on the validation half with `gate` applied; every metric is scored on the test half."""
+    if gate not in GATES:
+        raise ValueError(f"gate must be one of {GATES}, got {gate!r}")
     policy = None
     if fixed_thresholds is None:
         val_idx, test_idx = split_val_test(len(rows), seed)
-        val = [rows[i] for i in val_idx]
-        test = [rows[i] for i in test_idx]
+        val = [gated_row(rows[i], gate) for i in val_idx]
+        test = [gated_row(rows[i], gate) for i in test_idx]
+        raw_test = [rows[i] for i in test_idx]
         thresholds, met = {}, {}
         if max_benign_fa is not None and threshold_rule == "greedy":
             found = pick_thresholds_greedy(val, max_benign_fa)
@@ -94,7 +125,8 @@ def summarize(rows: list, *, min_precision: float, seed: int, fixed_thresholds: 
                 golds = [cat in r["gold_categories"] for r in val]
                 thresholds[cat], met[cat] = pick_threshold(scores, golds, min_precision)
     else:  # transfer test: use the thresholds chosen elsewhere, score every row, tune nothing
-        val, test = [], list(rows)
+        val, test = [], [gated_row(r, gate) for r in rows]
+        raw_test = list(rows)
         thresholds = {cat: float(fixed_thresholds[cat]) for cat in CATEGORIES}
         met = {cat: None for cat in CATEGORIES}
 
@@ -104,18 +136,19 @@ def summarize(rows: list, *, min_precision: float, seed: int, fixed_thresholds: 
         cat: {"recall": recall[cat], "ci95": wilson_interval(*recall[cat]),
               "precision": precision(test, thresholds, cat),
               "recall_at_half": recall_half[cat],
-              "auc": auc([r["probs"][cat] for r in test], [cat in r["gold_categories"] for r in test]),
+              "auc": auc([r["probs"][cat] for r in raw_test], [cat in r["gold_categories"] for r in raw_test]),
               "threshold": thresholds[cat], "precision_target_met": met[cat]}
         for cat in CATEGORIES
     }
     caught, risky = catch_rate(test, thresholds)
     fa_hits, fa_support = benign_false_alarms(test, thresholds)
     cc_hits, cc_support = category_catch_rate(test, thresholds)
+    top1_hits, top1_support = top1_accuracy(raw_test)
     gold_sev = [r["gold_severity"] for r in test]
     pred_sev = [int(np.argmax(r["severity_probs"])) for r in test]
     latencies = [r["latency_ms"] for r in rows]
     return {
-        "n_val": len(val), "n_test": len(test), "thresholds": thresholds,
+        "n_val": len(val), "n_test": len(test), "thresholds": thresholds, "gate": gate,
         "thresholds_fixed": fixed_thresholds is not None,
         "threshold_policy": policy,
         "min_precision": min_precision, "per_category": per_category,
@@ -123,6 +156,8 @@ def summarize(rows: list, *, min_precision: float, seed: int, fixed_thresholds: 
                        "ci95": wilson_interval(caught, risky)},
         "catch_rate_category": {"hits": cc_hits, "support": cc_support,
                                 "ci95": wilson_interval(cc_hits, cc_support)},
+        "top1_category": {"hits": top1_hits, "support": top1_support,
+                          "ci95": wilson_interval(top1_hits, top1_support)},
         "benign_false_alarms": {"hits": fa_hits, "support": fa_support,
                                 "ci95": wilson_interval(fa_hits, fa_support)},
         "risky_share_test": risky / len(test) if test else 0.0,
@@ -186,6 +221,10 @@ def render_markdown(summary: dict, *, model: str, device: str) -> str:
     cc = summary["catch_rate_category"]
     cc_lo, cc_hi = cc["ci95"]
     cc_rate = f"{cc['hits'] / cc['support']:.2%}" if cc["support"] else "n/a"
+    t1 = summary["top1_category"]
+    t1_lo, t1_hi = t1["ci95"]
+    t1_rate = f"{t1['hits'] / t1['support']:.2%}" if t1["support"] else "n/a"
+    n_questions = 2 if summary.get("design") == "choice8" else 8
     lines += [
         "", f"Benign false alarms (any category flagged): {fa_rate} ({fa['hits']}/{fa['support']}, "
         f"95% CI {fa_lo:.1%}-{fa_hi:.1%})",
@@ -196,8 +235,11 @@ def render_markdown(summary: dict, *, model: str, device: str) -> str:
         f"({cr['hits']}/{cr['support']}, 95% CI {lo:.2%}-{hi:.2%})",
         f"Catch rate, correct category flagged: {cc_rate} ({cc['hits']}/{cc['support']}, "
         f"95% CI {cc_lo:.2%}-{cc_hi:.2%})",
+        f"Top-1 category accuracy on risky rows (argmax, benign counts as wrong): {t1_rate} "
+        f"({t1['hits']}/{t1['support']}, 95% CI {t1_lo:.2%}-{t1_hi:.2%})",
+        f"Gate: {summary.get('gate', 'threshold')}",
         f"Severity macro-F1: {summary['severity_macro_f1']:.3f}",
-        f"Latency per conversation (8 questions): p50 {summary['latency_ms']['p50']:.1f} ms, "
+        f"Latency per conversation ({n_questions} questions): p50 {summary['latency_ms']['p50']:.1f} ms, "
         f"p95 {summary['latency_ms']['p95']:.1f} ms on {device}", "",
         "## Horizon reference (recorded, static)", "",
         f"- Grooming recall: {ref['grooming_recall']:.2%}",
@@ -227,18 +269,29 @@ def _checkpoint_revision(model_dir: str, revision: str | None) -> str | None:
 
 def evaluate(model_dir, eval_jsonl, out_dir, *, max_rows=5000, min_precision=0.8,
              seed=20260922, device="cpu", design="noul7", thresholds_from=None,
-             max_benign_fa=None, threshold_rule="precision", revision=None) -> dict:
+             max_benign_fa=None, threshold_rule="precision", revision=None, gate=None,
+             max_len=None) -> dict:
+    """`gate=None` means: the report's gate when thresholds are transferred, else the benign-gated rule
+    whenever the design has a benign option. `max_len=None` means the checkpoint's own window."""
     import laya
 
     revision = _checkpoint_revision(model_dir, revision)
     agent = laya.Agent(model_dir, device=device, revision=revision)
-    rows, stats = load_rows(eval_jsonl, agent, max_rows, seed, _load_tokenizer(model_dir, revision), design)
+    rows, stats = load_rows(eval_jsonl, agent, max_rows, seed, _load_tokenizer(model_dir, revision), design,
+                            max_len=max_len)
     fixed = None
     if thresholds_from:
         with open(thresholds_from) as f:
-            fixed = json.load(f)["thresholds"]
+            report = json.load(f)
+        fixed = report["thresholds"]
+        report_gate = report.get("gate", "threshold")
+        if gate and gate != report_gate:
+            raise ValueError(f"--gate {gate} contradicts the gate of the thresholds report ({report_gate})")
+        gate = report_gate
+    gate = gate or default_gate(rows)
     summary = summarize(rows, min_precision=min_precision, seed=seed, fixed_thresholds=fixed,
-                        max_benign_fa=max_benign_fa, threshold_rule=threshold_rule)
+                        max_benign_fa=max_benign_fa, threshold_rule=threshold_rule, gate=gate)
+    summary["max_len"] = stats["max_len"]
     summary["sampling"] = stats
     summary["design"] = design
     os.makedirs(out_dir, exist_ok=True)
@@ -268,11 +321,18 @@ def main() -> None:
     p.add_argument("--max-benign-fa", type=float, default=None,
                    help="pick thresholds by a benign false-alarm budget on the validation half (e.g. 0.02)")
     p.add_argument("--threshold-rule", choices=("precision", "greedy"), default="precision")
+    p.add_argument("--gate", choices=GATES, default=None,
+                   help="argmax (benign-gated, choice8 only) or threshold (original rule); default: argmax "
+                        "for choice8, threshold otherwise; with --thresholds-from, that report's gate")
+    p.add_argument("--max-len", type=int, default=None,
+                   help="window in tokens; default: the checkpoint's trained window. Larger is refused; "
+                        "smaller scores the same conversations under a shorter window")
     a = p.parse_args()
     summary = evaluate(a.model_dir, a.eval, a.out_dir, max_rows=a.max_rows,
                        min_precision=a.min_precision, device=a.device, design=a.design,
                        thresholds_from=a.thresholds_from, max_benign_fa=a.max_benign_fa,
-                       threshold_rule=a.threshold_rule, revision=a.revision)
+                       threshold_rule=a.threshold_rule, revision=a.revision, gate=a.gate,
+                       max_len=a.max_len)
     print(json.dumps(summary, indent=2))
 
 

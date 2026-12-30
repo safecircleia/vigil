@@ -73,7 +73,7 @@ uv sync                    # or: pip install -e .
 uv sync --extra export     # adds onnx / onnxruntime for exporting
 ```
 
-Requires Python 3.11+. Training and evaluation expect a GPU; the repo's own runs used a SLURM cluster (`slurm/`).
+Requires Python 3.12+ (numpy 2.5 needs it). The dependencies are the latest releases in `uv.lock`; `laya` is 0.7.0. Cluster jobs install from the lock (`uv sync --frozen`); set `VENV` to choose the environment location. Training and evaluation expect a GPU; the repo's own runs used a SLURM cluster (`slurm/`).
 
 ## Pipeline
 
@@ -102,6 +102,16 @@ Set `VIGIL_BASE_REVISION` to run the tests that download the base model.
 
 Two question designs exist: **noul7** (7 yes/no questions + severity, 8 passes) and **choice8** (one 8-way choice + severity, 2 passes). choice8 is the one exported for mobile.
 
+### Decision gate
+
+`--gate argmax` (the default for choice8) decides first among benign and the seven categories: a conversation is flagged only if its top option is a category and that category's probability reaches its threshold. `--gate threshold` is the original rule (every category at or above its threshold is flagged). Thresholds are fitted on the validation half with the gate applied; the report and the on-device spec (`vigil_spec.json`, `"gate"`) record which one was used. The yes/no design has no benign option and always uses `threshold`.
+
+The token window is `--max-len`: 1024 by default in preprocess and train, while evaluate uses the checkpoint's trained window unless given a smaller one. Preprocessing keeps the most recent text of an overflowing conversation (`--overflow keep_recent`, the default), as the device does.
+
+### Checking a laya upgrade
+
+`python -m vigil.parity dump` writes the Agent's probabilities for sampled conversations; run it in the old and the new environment, then `python -m vigil.parity compare old.json new.json`.
+
 ### Tests
 
 ```bash
@@ -125,7 +135,7 @@ fp32 is the one to ship: thresholds are tiny (0.004 to 0.12), so int8 drift flip
 
 Every experiment is written up with setup, results, and caveats:
 
-[pilot](docs/results/pilot.md) · [cross-generator](docs/results/xgen.md) · [mixed training](docs/results/mixed-training.md) · [false-alarm audit](docs/results/false-alarm-audit.md) · [FA budget](docs/results/fa-budget.md) · [rounds 2-4](docs/results/round2.md) · [seeds + hard negatives](docs/results/seeds-hardneg.md) · [banter](docs/results/banter.md) · [deploy calibration](docs/results/deploy-calibration.md) · [LiteRT export](docs/results/litert-export.md)
+[pilot](docs/results/pilot.md) · [cross-generator](docs/results/xgen.md) · [mixed training](docs/results/mixed-training.md) · [false-alarm audit](docs/results/false-alarm-audit.md) · [FA budget](docs/results/fa-budget.md) · [rounds 2-4](docs/results/round2.md) · [seeds + hard negatives](docs/results/seeds-hardneg.md) · [banter](docs/results/banter.md) · [deploy calibration](docs/results/deploy-calibration.md) · [LiteRT export](docs/results/litert-export.md) · [retrain with Horizon data](docs/results/retrain-2026-12.md)
 
 ## Releases
 

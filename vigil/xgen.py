@@ -136,7 +136,7 @@ def make_specs(per_category: int, benign: int, seed: int, categories: tuple = CA
     for category in categories:
         for i in range(per_category):
             specs.append({
-                "id": f"xg-{category}-{i:03d}", "category": category,
+                "id": f"xg-{category}-s{seed}-{i:03d}", "category": category,
                 "severity": rng.choices(_SEVERITIES, _SEVERITY_WEIGHTS)[0],
                 "language": ("English", "Spanish")[i % 2], "child_age": rng.randint(9, 15),
                 "platform": rng.choice(_PLATFORMS), "turns": rng.randint(8, 14),
@@ -144,7 +144,7 @@ def make_specs(per_category: int, benign: int, seed: int, categories: tuple = CA
             })
     for i in range(benign):
         specs.append({
-            "id": f"xg-benign-{i:03d}", "category": "benign", "severity": 0,
+            "id": f"xg-benign-s{seed}-{i:03d}", "category": "benign", "severity": 0,
             "language": ("English", "Spanish")[i % 2], "child_age": rng.randint(9, 15),
             "platform": rng.choice(_PLATFORMS), "turns": rng.randint(8, 14),
             "scene": rng.choice(scenes),
@@ -174,7 +174,7 @@ def build_prompt(spec: dict) -> str:
     return head + body + rules
 
 
-_TURN = re.compile(r"^[\*\s_]*(Child|Other)[\*\s_]*:[\*\s_]*(.+?)\s*$")
+_TURN = re.compile(r"^[\*\s_]*(?:(?:\d+[.)]|[-•])\s+)?[\*\s_]*(Child|Other)[\*\s_]*:[\*\s_]*(.+?)\s*$")
 
 
 def parse_conversation(text: str):

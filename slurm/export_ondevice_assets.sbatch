@@ -9,6 +9,7 @@
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 cd "${VIGIL_DIR:-$SLURM_SUBMIT_DIR}"
+export UV_PROJECT_ENVIRONMENT="${VENV:-.venv}"
 uv sync --frozen
 MODEL="${MODEL:?set MODEL}"; THRESHOLDS="${THRESHOLDS:?set THRESHOLDS}"
 uv run python -W ignore scripts/export_ondevice_assets.py --model "$MODEL" --thresholds "$THRESHOLDS" --out-dir "${OUT:-$MODEL/litert}" --seq-len "${SEQ_LEN:-512}"
