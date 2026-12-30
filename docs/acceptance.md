@@ -2,7 +2,8 @@
 
 Written 2026-12-28, before any new model was trained. The same day, before any
 model had scored the frozen set, the rows it applies to were narrowed and the
-rules for gates, seeds and shared chats below were added.
+rules for gates, seeds and shared chats below were added. Check 5 was added on
+2026-12-30, after the 2026-12 retrain had been scored.
 
 **Baseline:** the published checkpoint (`c1-choice8`) and, for the recipe, the
 mean over its three seeds (`c1` to `c3`). Its thresholds are refitted on the
@@ -43,5 +44,8 @@ after the 2026-12 retrain, where two seeds tied and the first in run order was t
 2. Catch (a correct category flagged) is at most 1 point lower.
 3. In each language: catch at most 2 points lower, false alarms no higher.
 4. No more gold benign chats are flagged.
+5. No larger share of high or critical chats is shown below `high` than with the published model,
+   among the frozen rows the rule applies to that each model flags. The level is read as the app reads it:
+   the most likely level above "none". Added on 2026-12-30, after the 2026-12 retrain was scored.
 
 Per-generator false alarms are reported next to the result.

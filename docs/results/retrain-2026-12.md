@@ -3,16 +3,17 @@
 **Question.** Does a new recipe that adds the full current Horizon data cut false alarms without
 losing catch, under the rule the app runs (`threshold`)?
 
-**Short answer.** Yes, with one condition. Seed 2 passes [`acceptance.md`](../acceptance.md) as a
-PyTorch checkpoint, and as the exported `.tflite` the app runs when it ships with the thresholds the
-export wrote. As exported, it flags 9.9% of harmless chats against 12.6% for the published export
+**Short answer.** It cuts false alarms and catches more, but it is **not for release**: it shows more
+high-risk chats as medium than the published model (check 5 of [`acceptance.md`](../acceptance.md),
+added on 2026-12-30, after scoring). Checks 1 to 4 pass, for the PyTorch checkpoint of seed 2, and for
+the exported `.tflite` with the thresholds the export wrote. As exported, it flags 9.9% of harmless chats against 12.6% for the published export
 with refitted thresholds (15.8% with the thresholds it shipped with), and flags the right category on
 97.5% of risky chats against 90.3% (93.8%). Almost all of what is left comes from one set of harmless
 hard negatives: outside it, 2.2% are flagged (published: 6.0%). Refitted on the export's own
 validation answers, its thresholds give 13.8% false alarms and fail the rule: see
 [the exported files](#the-exported-files).
 
-Severity is mixed: see [below](#severity). Nothing is published; the released model is unchanged.
+See [severity](#severity). Nothing is published; the released model is unchanged.
 
 ## Setup
 
@@ -41,7 +42,7 @@ What the app would run: the `.tflite` export at 512 tokens, read with the thresh
 | published, refitted on its validation answers | 12.6 / 90.3 | 18.2 / 93.7 | 7.3 / 86.9 |
 | **new, seed 2, as exported** | **9.9 / 97.5** | **13.4 / 98.3** | **6.6 / 96.8** |
 
-The new export passes every check of the rule against both published rows. Outside the hard negatives
+The new export passes checks 1 to 4 against both published rows. Outside the hard negatives
 it flags 2.2% of harmless chats (English 2.9%, Spanish 1.6%) against 6.0% (8.9%, 3.2%) for the
 refitted published export. The hard negatives are 88% of its false alarms.
 
@@ -69,8 +70,8 @@ False alarms / catch (%), `threshold` rule, agreed rows:
 | mean of `c1`-`c3` | 14.4 / 91.3 | | |
 | mean of `q1`-`q3` | 11.2 / 96.5 | | |
 
-Seed 2 passes every check of the rule, including no more hand-written harmless chats flagged than the
-published model (counts not listed), and so does the three-seed mean.
+Seed 2 passes checks 1 to 4, including no more hand-written harmless chats flagged than the
+published model (counts not listed), and so does the three-seed mean. Both fail check 5, on severity.
 
 Harmless chats flagged (%), agreed rows, published (refitted) → new seed 2:
 
@@ -128,17 +129,35 @@ Horizon split shares its source, so those figures flatter the model.
 ## Severity
 
 The app shows the most likely level above "none" for a flagged chat. On the risky chats each model
-flags (%, published → new seed 2):
+flags (%, agreed rows):
 
-| Severity label | Exact level | Within one | High or critical shown as low or medium |
-|---|---|---|---|
-| all | 47.7 → 55.0 | 93.5 → 95.5 | **22.8 → 39.1** |
-| set by the judge | 48.6 → 63.8 | 94.8 → 99.3 | 20.4 → 33.6 |
-| kept from the source | 46.3 → 40.6 | 91.3 → 89.5 | 25.2 → 44.6 |
+| Model and severity label | Exact level | Within one | High or critical shown as low or medium | Low or medium shown as high or critical |
+|---|---|---|---|---|
+| published (`c1`), all | 47.7 | 93.5 | 22.8 | 33.2 |
+| **new seed 2, all** | **55.0** | **95.5** | **39.1** | **19.2** |
+| published, set by the judge | 48.6 | 94.8 | 20.4 | 35.7 |
+| new seed 2, set by the judge | 63.8 | 99.3 | 33.6 | 16.9 |
+| published, kept from the source | 46.3 | 91.3 | 25.2 | 28.0 |
+| new seed 2, kept from the source | 40.6 | 89.5 | 44.6 | 24.2 |
+| published recipe, `c2`, all | 49.2 | 93.4 | 35.1 | 21.2 |
+| published recipe, `c3`, all | 48.3 | 93.1 | 37.9 | 19.4 |
+| new seed 1, all | 55.5 | 95.6 | 40.6 | 17.7 |
+| new seed 3, all | 56.8 | 95.6 | 40.6 | 16.5 |
 
 The new model calls more high and critical chats medium under both kinds of label (few of them low:
-1.2%, published 2.3%). Its better exact level comes from the rows the judge labelled; on source labels
-it is worse (46.3 → 40.6). The acceptance rule does not cover severity.
+1.2%, published 2.3%). This **fails check 5**, for seed 2 and for the mean of the three new seeds
+(40.1% against 31.9% for `c1`-`c3`).
+
+- On the chats that the source and the judge both call high or critical, the published model shows
+  13.4% below `high` and the new seed 2 shows 25.2%. So it is not only the two labellers disagreeing.
+- No other checkpoint comes down to the published one's 22.8%: not the other two seeds of its own
+  recipe (35.1% and 37.9%), not the three new seeds (39.1% to 40.6%), and not the round-5 runs without
+  the current Horizon data (28.1% to 32.1%). So the new data or its judged severities add to the shift
+  but do not explain all of it. The published model also shows a third of the low and medium chats as
+  high or critical.
+- Raising the weight of `high` and `critical` before the app picks a level does not fix it. On the
+  validation file no weight meets both: each leaves either at least 30.8% of high chats shown lower
+  (published 27.8%) or at least 33.0% of milder chats shown as high (published 24.1%).
 
 The model also returns an expected severity (0-4) for every chat. On harmless chats it is 1.5 or more
 on 3% (published: 28%).
