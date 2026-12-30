@@ -13,7 +13,11 @@ hard negatives: outside it, 2.2% are flagged (published: 6.0%). Refitted on the 
 validation answers, its thresholds give 13.8% false alarms and fail the rule: see
 [the exported files](#the-exported-files).
 
-See [severity](#severity). Nothing is published; the released model is unchanged.
+See [severity](#severity).
+
+**Update, 2026-12-30:** published to [Hugging Face](https://huggingface.co/safecircleai/vigil) as `v1.1.0`
+at the owner's request, although it fails check 5. `v1.0.0` stays available at its tag, and the file the app
+downloads is unchanged.
 
 ## Setup
 
